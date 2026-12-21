@@ -168,3 +168,65 @@ button:hover {
 #boton-reglas-global:hover {
   background-color: #333;
 }
+
+/* === SOLUCIÓN CON RETRATO DEL COMPOSITOR === */
+
+#detalles.con-imagen {
+  max-width: 900px;
+  min-height: 180px;
+  aspect-ratio: 4 / 1;
+  padding: 1.2em 0;
+  overflow: hidden;
+
+  display: grid;
+  grid-template-columns: 52% 48%;
+  align-content: center;
+
+  background-image:
+    linear-gradient(
+      90deg,
+      rgba(255,255,255,0.92) 0%,
+      rgba(255,255,255,0.82) 45%,
+      rgba(255,255,255,0) 58%
+    ),
+    var(--banda-solucion);
+
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+
+  box-shadow: 0 3px 12px rgba(0,0,0,0.12);
+}
+
+#detalles.con-imagen > #anio,
+#detalles.con-imagen > #descripcion {
+  grid-column: 1;
+  padding: 0 1.2em;
+}
+
+/* Adaptación a pantallas pequeñas */
+
+@media (max-width: 650px) {
+  #detalles.con-imagen {
+    display: block;
+    aspect-ratio: auto;
+    min-height: 0;
+    padding: 0 0 1em;
+    background-image: none;
+  }
+
+  #detalles.con-imagen::before {
+    content: "";
+    display: block;
+    width: 100%;
+    aspect-ratio: 2.5 / 1;
+    margin-bottom: 0.8em;
+    background-image: var(--banda-solucion);
+    background-size: cover;
+    background-position: 65% center;
+  }
+
+  #contenido {
+    padding-bottom: 5em;
+  }
+}
