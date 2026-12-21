@@ -5,6 +5,15 @@ let solucionMostrada = [];
 let audioGlobal = new Audio();
 let URL_REGLAS = "https://view.genially.com/6834d0143c53b6064031a058?idSlide=7099ad60-bc41-4a7a-83be-0fe6381c3869";
 let modoJuego = "";
+let fase = "carga";
+let versionAudio = 0;
+
+function mostrarPantalla(id, nuevaFase) {
+  fase = nuevaFase;
+  ["cargando", "seleccionModo", "bienvenida", "pantallaInicioJuego", "contenido"].forEach(pantalla => {
+    document.getElementById(pantalla).classList.toggle("hidden", pantalla !== id);
+  });
+}
 
 window.onload = () => {
   fetch("https://docs.google.com/spreadsheets/d/e/2PACX-1vQs4TXjmTrFMGNTqModfxjqReQFxqSm3Hi7dojisH2PvX6CWoB3Z_AU42VGaHvkjcEysdlYzLpwk9ny/pub?output=csv")
@@ -12,64 +21,55 @@ window.onload = () => {
     .then(csv => {
       const parsed = Papa.parse(csv, { header: true, skipEmptyLines: true });
 
-datos = parsed.data
-  .slice(0, 40)  // ← lee solo filas 2 a 41
-  .map(fila => ({
-    año: fila["Año"],
-    autor: fila["Autor"],
-    obra: fila["Obra"],
-    url: fila["URL"],
-    color: fila["COLOR"]
-  }))
-  .sort(() => Math.random() - 0.5);
+      datos = parsed.data
+        .slice(0, 40)
+        .map(fila => ({
+          año: fila["Año"],
+          autor: fila["Autor"],
+          obra: fila["Obra"],
+          url: fila["URL"],
+          color: fila["COLOR"]
+        }))
+        .sort(() => Math.random() - 0.5);
 
       solucionMostrada = new Array(datos.length).fill(false);
-      document.getElementById("cargando").classList.add("hidden");
-      document.getElementById("seleccionModo").classList.remove("hidden");
+      mostrarPantalla("seleccionModo", "modo");
     });
 
   window.focus();
 
-  document.addEventListener("keydown", function(event) {
-    if (document.activeElement.tagName === "INPUT") return;
+  document.addEventListener("keydown", event => {
+    const activo = document.activeElement;
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey ||
+        activo?.matches("input, textarea, select") || activo?.isContentEditable) return;
 
-    const key = event.key;
-    switch (key) {
+    // Enter y espacio activan de forma nativa el botón que tenga el foco.
+    if ((event.key === "Enter" || event.key === " ") && activo?.matches("button, a")) return;
+
+    let accion;
+    switch (event.key) {
       case "ArrowRight":
-        const btnNext = document.getElementById("btnSiguiente");
-        if (btnNext && !btnNext.disabled && btnNext.offsetParent !== null) siguiente();
+        if (fase === "anios" || (fase === "obra" && solucionMostrada[indice])) accion = siguiente;
         break;
       case "ArrowLeft":
-        const btnPrev = document.getElementById("btnAnterior");
-        if (btnPrev && !btnPrev.disabled && btnPrev.offsetParent !== null) anterior();
-        else {
-          const btnVolver = document.querySelector("#bienvenida button[onclick='volverASeleccionModo()']");
-          if (btnVolver && btnVolver.offsetParent !== null) volverASeleccionModo();
-
-          const btnVolverInicio = document.querySelector("#pantallaInicioJuego button[onclick='volverASeleccionModoDesdeInicio()']");
-          if (btnVolverInicio && btnVolverInicio.offsetParent !== null) volverASeleccionModoDesdeInicio();
-        }
+        if ((fase === "obra" && solucionMostrada[indice]) || (fase === "anios" && indice > 0)) accion = anterior;
+        else if (fase === "jugadores") accion = volverASeleccionModo;
+        else if (fase === "inicio") accion = volverASeleccionModoDesdeInicio;
         break;
       case "Enter":
-        const btnSol = document.getElementById("btnSolucion");
-        const pantallaInicio = document.getElementById("pantallaInicioJuego");
-        if (pantallaInicio && pantallaInicio.offsetParent !== null) comenzarJuego();
-        else if (btnSol && btnSol.offsetParent !== null) mostrarSolucion();
+        if (fase === "inicio") accion = comenzarJuego;
+        else if (fase === "obra" && !solucionMostrada[indice]) accion = mostrarSolucion;
         break;
       case " ":
-        event.preventDefault();
-        if (audioGlobal) {
-          if (audioGlobal.paused) {
-            audioGlobal.play();
-          } else {
-            audioGlobal.pause();
-          }
-        }
+        if (fase === "obra") accion = alternarAudio;
         break;
       case "2": case "3": case "4": case "5": case "6":
-        const bienvenida = document.getElementById("bienvenida");
-        if (bienvenida && bienvenida.offsetParent !== null) empezar(parseInt(key));
+        if (fase === "jugadores") accion = () => empezar(Number(event.key));
         break;
+    }
+    if (accion) {
+      event.preventDefault();
+      if (!event.repeat) accion();
     }
   });
 };
@@ -78,154 +78,266 @@ function abrirReglas() {
   if (URL_REGLAS) window.open(URL_REGLAS, "_blank");
 }
 
+function reiniciarPartida() {
+  detenerAudio();
+  indice = 0;
+  jugadores = 0;
+  solucionMostrada = new Array(datos.length).fill(false);
+  document.getElementById("reinicio").classList.add("hidden");
+  document.getElementById("audio-container").innerHTML = "";
+  document.body.style.backgroundColor = "#dcdcdc";
+}
+
 function seleccionarModo(modo) {
-  document.getElementById("seleccionModo").classList.add("hidden");
+  if (fase !== "modo") return;
+  reiniciarPartida();
+  modoJuego = modo;
   if (modo === "clasico") {
-    document.getElementById("bienvenida").classList.remove("hidden");
+    mostrarPantalla("bienvenida", "jugadores");
   } else {
-    modoJuego = modo;
-    document.getElementById("pantallaInicioJuego").classList.remove("hidden");
+    mostrarInicioJuego();
   }
 }
 
 function empezar(num) {
+  if (fase !== "jugadores" || !Number.isInteger(num) || num < 2 || num > 6) return;
+  if (datos.length <= num) {
+    alert("No hay suficientes obras para este número de jugadores.");
+    return;
+  }
   jugadores = num;
-  document.getElementById("bienvenida").classList.add("hidden");
-  document.getElementById("contenido").classList.remove("hidden");
   indice = 0;
+  mostrarPantalla("contenido", "anios");
   mostrar();
 }
 
+function mostrarInicioJuego() {
+  mostrarPantalla("pantallaInicioJuego", "inicio");
+  detenerAudio();
+  document.getElementById("audio-container").innerHTML = "";
+  document.body.style.backgroundColor = "#dcdcdc";
+}
+
 function mostrar() {
-  if (datos.length === 0) return;
   const item = datos[indice];
+  if (!item || (fase !== "anios" && fase !== "obra")) return;
   const titulo = document.getElementById("titulo");
   const detalles = document.getElementById("detalles");
   const botones = document.getElementById("botones");
   const solucion = document.getElementById("botonSolucion");
 
+  detenerAudio();
   document.getElementById("audio-container").innerHTML = "";
   detalles.classList.add("invisible");
   solucion.classList.add("hidden");
   botones.style.display = "none";
+  document.getElementById("reinicio").classList.add("hidden");
   document.body.style.backgroundColor = "#dcdcdc";
 
-  if (indice < jugadores) {
+  if (fase === "anios") {
     titulo.innerHTML = `<div class="inicio-label">Año de inicio del jugador/equipo ${indice + 1}</div><div class="inicio-anio">${item.año}</div>`;
     botones.style.display = "flex";
-    document.getElementById("btnAnterior").style.display = (indice === 0) ? "none" : "inline-block";
+    document.getElementById("btnAnterior").style.display = indice === 0 ? "none" : "inline-block";
     return;
   }
 
-  if (indice === jugadores) {
-    document.getElementById("contenido").classList.add("hidden");
-    document.getElementById("pantallaInicioJuego").classList.remove("hidden");
-    return;
-  }
-
-  // a partir de aquí es una obra
-  titulo.innerHTML = `Cuarteto de cuerda ${indice - jugadores}`;
-
-  audioGlobal.src = item.url;
-  audioGlobal.currentTime = 0;
-  audioGlobal.play();
+  titulo.textContent = `Cuarteto de cuerda ${indice - jugadores + 1}`;
+  document.getElementById("btnAnterior").style.display = "inline-block";
 
   const cont = document.createElement("div");
   cont.className = "custom-audio-controls";
   cont.innerHTML = `
-    <button id="btnRew" class="audio-btn"><i data-lucide="rewind"></i></button>
-    <button id="btnPlayPause" class="audio-btn"><i data-lucide="pause"></i></button>
-    <button id="btnFf" class="audio-btn"><i data-lucide="fast-forward"></i></button>
+    <button id="btnRew" class="audio-btn" aria-label="Retroceder cinco segundos" disabled><i data-lucide="rewind">⏪</i></button>
+    <button id="btnPlayPause" class="audio-btn" aria-label="Reproducir"><i data-lucide="play">▶</i></button>
+    <button id="btnFf" class="audio-btn" aria-label="Avanzar cinco segundos" disabled><i data-lucide="fast-forward">⏩</i></button>
   `;
-  document.getElementById("audio-container").appendChild(cont);
-  lucide.createIcons();
+  const estado = document.createElement("p");
+  estado.id = "estadoAudio";
+  estado.className = "hidden";
+  estado.setAttribute("role", "status");
+  document.getElementById("audio-container").append(cont, estado);
 
-  // botones
-  document.getElementById("btnRew").onclick = () => {
-    audioGlobal.currentTime = Math.max(0, audioGlobal.currentTime - 5);
-  };
-  document.getElementById("btnFf").onclick = () => {
-    audioGlobal.currentTime = Math.min(audioGlobal.duration, audioGlobal.currentTime + 5);
-  };
-  document.getElementById("btnPlayPause").onclick = () => {
-    const boton = document.getElementById("btnPlayPause");
-    if (audioGlobal.paused) {
-      audioGlobal.play().then(() => {
-        boton.innerHTML = '<i data-lucide="pause"></i>';
-        lucide.createIcons();
-      });
-    } else {
-      audioGlobal.pause();
-      boton.innerHTML = '<i data-lucide="play"></i>';
-      lucide.createIcons();
-    }
-  };
+  document.getElementById("btnRew").onclick = () => desplazarAudio(-5);
+  document.getElementById("btnFf").onclick = () => desplazarAudio(5);
+  document.getElementById("btnPlayPause").onclick = alternarAudio;
+  actualizarControlesAudio();
 
-  // eventos para actualizar icono al pausar o al reanudar por otros medios
-  audioGlobal.onpause = () => {
-    const boton = document.getElementById("btnPlayPause");
-    boton.innerHTML = '<i data-lucide="play"></i>';
-    lucide.createIcons();
-  };
-  audioGlobal.onplay = () => {
-    const boton = document.getElementById("btnPlayPause");
-    boton.innerHTML = '<i data-lucide="pause"></i>';
-    lucide.createIcons();
-  };
-
-  // mostrar detalles si ya estaba revelada la solución
   if (solucionMostrada[indice]) {
-    document.getElementById("anio").textContent = item.año;
-    document.getElementById("descripcion").innerHTML = `${item.autor}<br>${item.obra}`;
-    detalles.classList.remove("hidden", "invisible");
-    if (item.color) document.body.style.backgroundColor = item.color;
-    botones.style.display = "flex";
+    mostrarDetalles(item);
   } else {
     solucion.classList.remove("hidden");
   }
+
+  if (item.url) {
+    audioGlobal.src = item.url;
+    reproducirAudio();
+  } else {
+    mostrarEstadoAudio("No hay un audio disponible para esta obra.");
+    document.getElementById("btnPlayPause").disabled = true;
+  }
 }
 
-function mostrarSolucion() {
-  const item = datos[indice];
-  solucionMostrada[indice] = true;
+function actualizarControlesAudio() {
+  if (fase !== "obra") return;
+  const boton = document.getElementById("btnPlayPause");
+  if (!boton) return;
+
+  const reproduciendo = !audioGlobal.paused && !audioGlobal.ended;
+  const icono = reproduciendo ? "pause" : "play";
+
+  if (boton.dataset.icono !== icono) {
+    boton.dataset.icono = icono;
+    boton.innerHTML = `<i data-lucide="${icono}">${reproduciendo ? "⏸" : "▶"}</i>`;
+    boton.setAttribute("aria-label", reproduciendo ? "Pausar" : "Reproducir");
+    if (typeof lucide !== "undefined") lucide.createIcons();
+  }
+
+  const puedeDesplazar = Number.isFinite(audioGlobal.duration);
+  document.getElementById("btnRew").disabled = !puedeDesplazar;
+  document.getElementById("btnFf").disabled = !puedeDesplazar;
+}
+
+function mostrarEstadoAudio(mensaje = "") {
+  const estado = document.getElementById("estadoAudio");
+  if (!estado) return;
+  estado.textContent = mensaje;
+  estado.classList.toggle("hidden", !mensaje);
+}
+
+async function reproducirAudio() {
+  if (fase !== "obra" || !audioGlobal.hasAttribute("src")) return;
+  const intento = ++versionAudio;
+  mostrarEstadoAudio();
+
+  try {
+    if (audioGlobal.error) audioGlobal.load();
+    await audioGlobal.play();
+    if (intento === versionAudio) actualizarControlesAudio();
+  } catch (error) {
+    if (intento !== versionAudio || fase !== "obra" || error.name === "AbortError") return;
+    actualizarControlesAudio();
+    mostrarEstadoAudio("No se pudo iniciar el audio. Pulsa reproducir para volver a intentarlo.");
+  }
+}
+
+function alternarAudio() {
+  if (fase !== "obra" || !audioGlobal.hasAttribute("src")) return;
+
+  if (audioGlobal.paused || audioGlobal.ended) {
+    reproducirAudio();
+  } else {
+    versionAudio++;
+    audioGlobal.pause();
+    actualizarControlesAudio();
+  }
+}
+
+function desplazarAudio(segundos) {
+  if (fase !== "obra" || !Number.isFinite(audioGlobal.duration)) return;
+
+  audioGlobal.currentTime = Math.max(
+    0,
+    Math.min(audioGlobal.duration, audioGlobal.currentTime + segundos)
+  );
+}
+
+function detenerAudio() {
+  versionAudio++;
+  audioGlobal.pause();
+
+  if (audioGlobal.hasAttribute("src")) {
+    audioGlobal.removeAttribute("src");
+    audioGlobal.load();
+  }
+}
+
+["play", "playing", "pause", "ended", "loadedmetadata", "durationchange", "emptied"].forEach(evento => {
+  audioGlobal.addEventListener(evento, actualizarControlesAudio);
+});
+
+audioGlobal.addEventListener("error", () => {
+  if (fase !== "obra" || !audioGlobal.hasAttribute("src") || !audioGlobal.error) return;
+  actualizarControlesAudio();
+  mostrarEstadoAudio("No se ha podido cargar el audio de esta obra.");
+});
+
+function mostrarDetalles(item) {
   document.getElementById("anio").textContent = item.año;
   document.getElementById("descripcion").innerHTML = `${item.autor}<br>${item.obra}`;
-  document.getElementById("detalles").classList.remove("invisible");
+  document.getElementById("detalles").classList.remove("hidden", "invisible");
+
   if (item.color) document.body.style.backgroundColor = item.color;
+
   document.getElementById("botonSolucion").classList.add("hidden");
   document.getElementById("botones").style.display = "flex";
 }
 
+function mostrarSolucion() {
+  if (fase !== "obra" || !datos[indice]) return;
+  solucionMostrada[indice] = true;
+  mostrarDetalles(datos[indice]);
+}
+
 function comenzarJuego() {
-  document.getElementById("pantallaInicioJuego").classList.add("hidden");
-  document.getElementById("contenido").classList.remove("hidden");
-  indice++;
+  if (fase !== "inicio") return;
+
+  if (datos.length <= jugadores) {
+    alert("No hay obras disponibles para comenzar el juego.");
+    return;
+  }
+
+  // La confirmación no consume una obra.
+  indice = jugadores;
+  mostrarPantalla("contenido", "obra");
   mostrar();
 }
 
 function siguiente() {
-  if (indice < datos.length - 1) {
-    indice++;
-    mostrar();
-  } else {
-    document.getElementById("botones").style.display = "none";
-    document.getElementById("reinicio").classList.remove("hidden");
+  if (fase === "anios") {
+    if (indice + 1 < jugadores) {
+      indice++;
+      mostrar();
+    } else {
+      mostrarInicioJuego();
+    }
+  } else if (fase === "obra" && solucionMostrada[indice]) {
+    if (indice + 1 < datos.length) {
+      indice++;
+      mostrar();
+    } else {
+      fase = "fin";
+      detenerAudio();
+      document.getElementById("audio-container").innerHTML = "";
+      document.getElementById("botones").style.display = "none";
+      document.getElementById("reinicio").classList.remove("hidden");
+    }
   }
 }
 
 function anterior() {
-  if (indice > 0) {
+  if (fase === "anios" && indice > 0) {
     indice--;
     mostrar();
+  } else if (fase === "obra" && solucionMostrada[indice]) {
+    if (indice > jugadores) {
+      indice--;
+      mostrar();
+    } else {
+      mostrarInicioJuego();
+    }
   }
 }
 
 function volverASeleccionModo() {
-  document.getElementById("bienvenida").classList.add("hidden");
-  document.getElementById("seleccionModo").classList.remove("hidden");
+  if (fase !== "jugadores") return;
+  reiniciarPartida();
+  modoJuego = "";
+  mostrarPantalla("seleccionModo", "modo");
 }
 
 function volverASeleccionModoDesdeInicio() {
-  document.getElementById("pantallaInicioJuego").classList.add("hidden");
-  document.getElementById("seleccionModo").classList.remove("hidden");
+  if (fase !== "inicio") return;
+  reiniciarPartida();
+  modoJuego = "";
+  mostrarPantalla("seleccionModo", "modo");
 }
