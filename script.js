@@ -28,7 +28,8 @@ window.onload = () => {
           autor: fila["Autor"],
           obra: fila["Obra"],
           url: fila["URL"],
-          color: fila["COLOR"]
+          color: fila["COLOR"],
+          imagen: fila["IMAGEN"]
         }))
         .sort(() => Math.random() - 0.5);
 
@@ -129,6 +130,8 @@ function mostrar() {
   detenerAudio();
   document.getElementById("audio-container").innerHTML = "";
   detalles.classList.add("invisible");
+  detalles.classList.remove("con-imagen");
+  detalles.style.removeProperty("--banda-solucion");
   solucion.classList.add("hidden");
   botones.style.display = "none";
   document.getElementById("reinicio").classList.add("hidden");
@@ -262,9 +265,26 @@ audioGlobal.addEventListener("error", () => {
 });
 
 function mostrarDetalles(item) {
+  const detalles = document.getElementById("detalles");
+
   document.getElementById("anio").textContent = item.año;
-  document.getElementById("descripcion").innerHTML = `${item.autor}<br>${item.obra}`;
-  document.getElementById("detalles").classList.remove("hidden", "invisible");
+  document.getElementById("descripcion").innerHTML =
+    `${item.autor}<br>${item.obra}`;
+
+  const imagen = (item.imagen || "").trim();
+
+  if (imagen) {
+    detalles.style.setProperty(
+      "--banda-solucion",
+      `url("${imagen}")`
+    );
+    detalles.classList.add("con-imagen");
+  } else {
+    detalles.style.removeProperty("--banda-solucion");
+    detalles.classList.remove("con-imagen");
+  }
+
+  detalles.classList.remove("hidden", "invisible");
 
   if (item.color) document.body.style.backgroundColor = item.color;
 
