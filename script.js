@@ -286,7 +286,10 @@ function mostrarDetalles(item) {
 
   detalles.classList.remove("hidden", "invisible");
 
-  if (item.color) document.body.style.backgroundColor = item.color;
+  if (item.color) {
+    document.body.style.backgroundColor =
+    `color-mix(in srgb, ${item.color} 25%, white)`;
+  }
 
   document.getElementById("botonSolucion").classList.add("hidden");
   document.getElementById("botones").style.display = "flex";
